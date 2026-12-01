@@ -1431,13 +1431,13 @@ impl Explorer {
     }
 
     fn grid_list(&mut self, len: usize, focused: bool, cx: &mut Context<Self>) -> AnyElement {
-        // Pane width (preview pane already excluded) minus paper margin, list padding and
-        // scrollbar.
+        // Pane width (preview pane already excluded) minus the paper's rounded corner, the
+        // scrollbar and the strip the rows keep on their right — as much air as the list's left
+        // inset gives, so the gap to the preview pane matches the one to the sidebar.
         let avail = self.measured.pane_width
             - layout::paper_margin()
-            - theme::s_32()
             - scrollbar_gutter()
-            - layout::list_gutter();
+            - theme::s_16();
         let tile = self.tile();
         self.measured.grid_cols = ((avail / tile.w).floor() as usize).max(1);
         if std::mem::take(&mut self.icons.recenter)
