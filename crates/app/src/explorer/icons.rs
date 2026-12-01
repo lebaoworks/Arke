@@ -59,9 +59,9 @@ pub(crate) struct IconZoom {
 }
 
 impl Default for IconSize {
-    /// The size the Icons view always had; what new folders get.
+    /// The largest, what the Icons view opens at for folders without a size of their own.
     fn default() -> Self {
-        Self::LARGE
+        Self::LARGEST
     }
 }
 
@@ -70,7 +70,7 @@ impl IconSize {
     pub(crate) const SMALL: Self = Self(48);
     /// Medium icons (Ctrl+Shift+3).
     pub(crate) const MEDIUM: Self = Self(64);
-    /// Large icons (Ctrl+Shift+2), the default.
+    /// Large icons (Ctrl+Shift+2).
     pub(crate) const LARGE: Self = Self(88);
     /// Extra large icons (Ctrl+Shift+1).
     pub(crate) const EXTRA_LARGE: Self = Self(192);
