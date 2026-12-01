@@ -91,8 +91,7 @@ jobs:
       # live-recycle restores it (two jobs saving one key race, and the loser's build is lost).
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: test
-          key: all-crates
+          shared-key: test-all-crates
           cache-all-crates: true
           save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci/build-speed' }}
       - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
@@ -148,8 +147,7 @@ jobs:
       # so nothing here is compiled twice; -E picks the tests.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: test
-          key: all-crates
+          shared-key: test-all-crates
           save-if: false
       - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
         with:
