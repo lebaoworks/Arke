@@ -86,15 +86,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # `cache-all-crates`: rust-cache otherwise drops the path dependencies (third_party's GPUI)
+      # before saving, so every run rebuilt GPUI at opt-level 2. Only this job saves the cache;
+      # live-recycle restores it (two jobs saving one key race, and the loser's build is lost).
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: test
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          key: all-crates
+          cache-all-crates: true
+          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci/build-speed' }}
       - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
         with:
           tool: cargo-nextest
       - name: test
-        run: cargo nextest run --locked --workspace --profile ci
+        run: cargo nextest run --locked --workspace --profile ci --timings
+      - name: build timings
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cargo-timings-test
+          path: target/cargo-timings/cargo-timing.html
+          if-no-files-found: ignore
 
   # These crates keep their Windows code behind `#[cfg(windows)]`, so they must still build on
   # Linux: Windows-only code slipping into shared code turns this red long before a Linux or
@@ -132,16 +144,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Restores test's cache and never saves it (see test). --workspace builds what test built,
+      # so nothing here is compiled twice; -E picks the tests.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: test
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          key: all-crates
+          save-if: false
       - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
         with:
           tool: cargo-nextest
       - name: live recycle tests
         run: >
-          cargo nextest run --locked -p arke-app -p arke-platform --profile ci --run-ignored only
+          cargo nextest run --locked --workspace --profile ci --run-ignored only
           --test-threads 1
           -E "(test(/fast_recycle::tests::/) | test(/live_recycle::/)) & not test(/_timing$/)"
 
