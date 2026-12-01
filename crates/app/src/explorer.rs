@@ -2244,6 +2244,7 @@ impl Explorer {
                         }
                         self.selection.retain_existing(&view);
                     }
+                    self.folder_view_on_listing(cx);
                 }
                 if outcome == DeltaOutcome::NeedsRescan {
                     self.reload(cx);
@@ -3257,14 +3258,14 @@ impl Explorer {
         if let Some((old_sort, old_view)) = self.folder_view.new_defaults(defaults) {
             use folder_view::DefaultsPolicy;
             let follow_sort = match policy {
-                DefaultsPolicy::Follow => true,
+                DefaultsPolicy::Follow | DefaultsPolicy::KeepView => true,
                 DefaultsPolicy::FollowUnchanged => self.sort.same_order(&old_sort),
                 DefaultsPolicy::Keep | DefaultsPolicy::KeepSort => false,
             };
             let follow_view = match policy {
                 DefaultsPolicy::Follow | DefaultsPolicy::KeepSort => true,
                 DefaultsPolicy::FollowUnchanged => self.view_mode == old_view,
-                DefaultsPolicy::Keep => false,
+                DefaultsPolicy::Keep | DefaultsPolicy::KeepView => false,
             };
             let mut sort = if follow_sort { defaults.0 } else { self.sort };
             sort.mixed = defaults.0.mixed;
