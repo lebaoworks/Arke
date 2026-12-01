@@ -59,9 +59,9 @@ pub(crate) struct IconZoom {
 }
 
 impl Default for IconSize {
-    /// The largest, what the Icons view opens at for folders without a size of their own.
+    /// 200 px, what the Icons view opens at for folders without a size of their own.
     fn default() -> Self {
-        Self::LARGEST
+        Self::from_px(200.)
     }
 }
 
