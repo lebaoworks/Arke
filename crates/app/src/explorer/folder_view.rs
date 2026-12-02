@@ -11,9 +11,9 @@
 //!   (found by its known folder, not its name). A view the user picked there always wins.
 //! - Pictures, Music, Videos and Desktop, with no remembered view, open in Icons (at the default
 //!   icon size), as in File Explorer. Found by their known folders, not their names.
-//! - A folder with no remembered view whose listing is mostly pictures and videos (enough of them)
-//!   switches to Icons once it is in: thumbnails serve such a folder better than rows. Nothing is
-//!   recorded; a view the user picks there wins.
+//! - A folder with no remembered view that holds more pictures and videos than everything else
+//!   switches to Icons once its listing is in: thumbnails serve such a folder better than rows.
+//!   Nothing is recorded; a view the user picks there wins.
 //! - New defaults in Settings reach tabs showing a folder without a remembered view; remembered
 //!   folders keep theirs. "Reset folder views" puts tabs showing a remembered view back on the
 //!   defaults.
@@ -77,20 +77,14 @@ const fn known_view(kf: KnownFolder) -> Option<ViewMode> {
     }
 }
 
-/// Whether a listing looks like a collection of pictures and videos: enough files for a grid to
-/// say something, and a clear majority of them media, so their thumbnails fill the Icons view.
-/// Folders don't count: a folder of photo albums is still rows.
+/// Whether most of a listing is pictures and videos: more of them than everything else put
+/// together (folders included), so their thumbnails fill the Icons view better than rows would.
 fn media_heavy(entries: &[Entry]) -> bool {
-    /// Fewer files than this and a grid says nothing a list doesn't.
-    const MIN_FILES: usize = 8;
-    /// Four in five files are pictures or videos.
-    const IN_FIVE: usize = 4;
-    let files = entries.iter().filter(|e| !e.is_dir_like()).count();
     let media = entries
         .iter()
         .filter(|e| matches!(file_kind(e), FileKind::Image | FileKind::Video))
         .count();
-    files >= MIN_FILES && media * 5 >= files * IN_FIVE
+    media * 2 > entries.len()
 }
 
 /// A tab's state for the per-folder memory, and the Settings defaults it last saw. Only this
@@ -427,9 +421,9 @@ impl Explorer {
     }
 
     /// A complete listing of the folder shown came in: with nothing remembered or picked and the
-    /// plain defaults on screen, a folder whose files are mostly pictures and videos switches to
-    /// Icons, the view that serves thumbnails. Runs on refreshes too, but a folder no longer
-    /// showing the plain defaults (switched by content here, or picked by the user) never
+    /// plain defaults on screen, a folder holding more pictures and videos than everything else
+    /// switches to Icons, the view that serves thumbnails. Runs on refreshes too, but a folder no
+    /// longer showing the plain defaults (switched by content here, or picked by the user) never
     /// switches again.
     pub(super) fn folder_view_on_listing(&mut self, cx: &mut Context<Self>) {
         if !self.folder_view.enabled

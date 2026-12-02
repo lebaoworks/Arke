@@ -567,14 +567,12 @@ fn media_fs() -> Arc<FakeFs> {
     photos.push(file("readme.txt", 1));
     fs.insert_dir(r"C:\pics", photos);
     fs.insert_dir(
-        r"C:\few",
-        vec![
-            file("a.png", 1),
-            file("b.png", 1),
-            file("c.png", 1),
-            file("d.png", 1),
-            file("e.png", 1),
-        ],
+        r"C:\pair",
+        vec![file("a.png", 1), file("b.png", 1), dir("extra")],
+    );
+    fs.insert_dir(
+        r"C:\tied",
+        vec![file("a.png", 1), file("b.png", 1), dir("one"), dir("two")],
     );
     fs.insert_dir(
         r"C:\mixed",
@@ -597,9 +595,9 @@ fn media_fs() -> Arc<FakeFs> {
     fs
 }
 
-/// A folder whose files are mostly pictures switches to Icons once its listing is in — enough
-/// files, and a clear majority of them media. Too few files, a mixed folder and a folder of
-/// albums stay in rows, and nothing is recorded anywhere.
+/// A folder holding more pictures and videos than everything else (folders included) switches to
+/// Icons once its listing is in, however few they are. At a tie and below, rows stay. Nothing is
+/// recorded anywhere.
 #[gpui::test]
 fn a_folder_mostly_of_pictures_switches_to_icons(cx: &mut TestAppContext) {
     let (view, cx) = setup(cx, media_fs(), Arc::default(), r"C:\pics");
@@ -607,8 +605,14 @@ fn a_folder_mostly_of_pictures_switches_to_icons(cx: &mut TestAppContext) {
     assert_eq!(view_mode(&view, cx), ViewMode::Icons, "mostly pictures");
     assert_eq!(remembered(cx, r"C:\pics"), None, "not saved");
 
-    go(&view, cx, r"C:\few");
-    assert_eq!(view_mode(&view, cx), ViewMode::Details, "too few files");
+    go(&view, cx, r"C:\pair");
+    assert_eq!(
+        view_mode(&view, cx),
+        ViewMode::Icons,
+        "two pictures, one folder"
+    );
+    go(&view, cx, r"C:\tied");
+    assert_eq!(view_mode(&view, cx), ViewMode::Details, "a tie stays rows");
     go(&view, cx, r"C:\mixed");
     assert_eq!(view_mode(&view, cx), ViewMode::Details, "not mostly media");
     go(&view, cx, r"C:\albums");
@@ -626,7 +630,7 @@ fn a_picked_view_wins_over_the_media_folder(cx: &mut TestAppContext) {
 
     cx.simulate_keystrokes("ctrl-shift-6");
     assert_eq!(view_mode(&view, cx), ViewMode::Details);
-    go(&view, cx, r"C:\few");
+    go(&view, cx, r"C:\mixed");
     go(&view, cx, r"C:\pics");
     assert_eq!(view_mode(&view, cx), ViewMode::Details, "the pick wins");
 }
