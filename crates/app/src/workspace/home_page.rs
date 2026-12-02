@@ -38,14 +38,10 @@ impl super::sidebar::Sidebar {
             return None;
         }
         let open = self.props.home_open;
-        // Lined up with the first row beside it, under the title row both share (#574): the tab
-        // strip with tabs on top, the pane's row of buttons with tabs in the sidebar. Centered
-        // on that row, so its text sits on the same line as the tabs' or the path bar's.
-        let beside = if Workspace::horizontal_tabs(cx) {
-            theme::h_bar()
-        } else {
-            theme::h_ctx()
-        };
+        // Lined up with the first row beside it, under the title row (#574): the pane's row of
+        // buttons, whether the tabs are in the sidebar or share the title row on top. Centered
+        // on that row, so its text sits on the same line as the path bar's.
+        let beside = theme::h_ctx();
         let lead = ((beside - theme::h_row_side()) / 2.).max(px(0.));
         let row = div()
             .id("open-home")
@@ -570,8 +566,7 @@ impl Workspace {
                 .h_full()
                 .flex()
                 .flex_col()
-                .child(top_bar)
-                .children(self.tab_strip_under_bar(window, cx))
+                .child(self.top_bar_with_tabs(top_bar, window, cx))
                 .child(
                     div()
                         .relative()

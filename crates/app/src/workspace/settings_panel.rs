@@ -546,9 +546,11 @@ impl Workspace {
     }
 
     /// The Settings view for the content area, or `None` when the active tab doesn't show it.
-    /// With the tabs on top, the window's tab strip sits under the page's title row, as on the
-    /// other pages: the workspace draws it there, over the room the page leaves for it (see
-    /// `SettingsPanel::strip_room`), so the page draws from its own state only.
+    /// With the tabs on top, the window's tab strip sits in a row of its own under the page's
+    /// title row — the panel draws its own top bar, so the strip can't share it (the other pages
+    /// merge them, see `Workspace::top_bar_with_tabs`): the workspace draws it there, over the
+    /// room the page leaves for it (see `SettingsPanel::strip_room`), so the page draws from its
+    /// own state only.
     pub(super) fn render_settings_page(
         &self,
         window: &Window,

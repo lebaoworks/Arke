@@ -255,16 +255,17 @@ impl Render for Workspace {
             .child(body)
             .children(self.render_split_drop_zone(cx))
             // Horizontal tabs: the pin zone floats under the start of the strip, where the pinned
-            // tabs are, without moving the tabs.
+            // tabs are, without moving the tabs. The strip shares the title row, so under it is
+            // one row down.
             .when(horizontal, |d| {
                 d.children(self.pin_drop_zone(cx).map(|zone| {
                     // An opaque card under the accent wash, since it covers the panes (and keeps
-                    // the drop from reaching what is under it). The strip is under the title row,
+                    // the drop from reaching what is under it). The strip is in the title row,
                     // right of the sidebar.
                     div()
                         .occlude()
                         .absolute()
-                        .top(theme::h_bar() * 2. + theme::s_4())
+                        .top(theme::h_bar() + theme::s_4())
                         .left(theme::sidebar_width() + theme::s_8())
                         .w(theme::sidebar_full_width() - theme::s_16())
                         .rounded(theme::r_8())
@@ -339,7 +340,8 @@ impl Render for Workspace {
 
 impl Workspace {
     /// Horizontal tabs: tabs on the top row like a browser, caption buttons on the far right.
-    /// Tabs on top: the strip under the title row (of the panes, or of the page shown instead).
+    /// Tabs on top: the strip in a row of its own under the title row — Settings, whose panel
+    /// draws its own top bar and the strip can't share it.
     pub(super) fn tab_strip_under_bar(
         &self,
         window: &Window,
@@ -348,11 +350,35 @@ impl Workspace {
         Self::horizontal_tabs(cx).then(|| self.render_tab_strip(window, cx).into_any_element())
     }
 
+    /// A page's top bar; with the tabs on top the strip shares its row, the tabs at the left.
+    pub(super) fn top_bar_with_tabs(
+        &self,
+        bar: impl IntoElement,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if Self::horizontal_tabs(cx) {
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .child(self.render_tab_strip(window, cx))
+                .child(bar)
+                .into_any_element()
+        } else {
+            bar.into_any_element()
+        }
+    }
+
     #[expect(
         clippy::too_many_lines,
         reason = "the strip's layout, read top to bottom"
     )]
-    fn render_tab_strip(&self, _window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn render_tab_strip(
+        &self,
+        _window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         // The active tab's highlight travels to the new one when it changes (#605).
         let active = self.tabs.get(self.active).map(|t| t.id);
         self.sidebar.read(cx).tabs_glide.target(active.as_ref());
@@ -404,7 +430,10 @@ impl Workspace {
             .h(theme::h_bar())
             .pl(theme::s_8())
             .pr(theme::s_8())
-            .flex_none()
+            // Beside the title row (tabs on top) it takes the room left over there, scrolling
+            // its tabs when they don't fit; alone in its row (Settings) it fills the width.
+            .flex_1()
+            .min_w_0()
             .flex()
             .items_center()
             .gap(theme::s_4())

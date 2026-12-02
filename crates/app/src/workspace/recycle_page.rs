@@ -214,8 +214,7 @@ impl Workspace {
                 .h_full()
                 .flex()
                 .flex_col()
-                .child(top_bar)
-                .children(self.tab_strip_under_bar(window, cx))
+                .child(self.top_bar_with_tabs(top_bar, window, cx))
                 .child(
                     // Same paper surface as the file list.
                     div()

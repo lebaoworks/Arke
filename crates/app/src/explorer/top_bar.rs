@@ -240,13 +240,15 @@ impl Explorer {
         self.top_row.placeholder_for = Some(key);
     }
 
-    /// The window's title row, drawn by the active pane (see the module docs). With tabs on top
-    /// it is the same; the tab strip goes under it.
+    /// The window's title row, drawn by the active pane (see the module docs). With the tabs on
+    /// top the strip shares the row, tabs at the left and `search_right` putting the search at
+    /// the row's right end; otherwise the search is centered on the row.
     pub(crate) fn render_title_row(
         &mut self,
         title: &TitleLayout,
         window: &Window,
         cx: &mut Context<Self>,
+        search_right: bool,
     ) -> AnyElement {
         let state = self.search_box_state(window, cx);
         let content = self.search_content_width(window, cx);
@@ -255,11 +257,12 @@ impl Explorer {
         // Centered on the row, kept between the buttons on either side.
         let row = title.row.get();
         let middle = title.middle.get();
-        let lead = (row.size.width > px(0.) && middle.size.width > px(0.)).then(|| {
-            let centered = row.left() + (row.size.width - width) / 2.;
-            let last = (middle.right() - width).max(middle.left());
-            centered.clamp(middle.left(), last) - middle.left()
-        });
+        let lead =
+            (!search_right && row.size.width > px(0.) && middle.size.width > px(0.)).then(|| {
+                let centered = row.left() + (row.size.width - width) / 2.;
+                let last = (middle.right() - width).max(middle.left());
+                centered.clamp(middle.left(), last) - middle.left()
+            });
         let mut controls: Vec<AnyElement> = Vec::new();
         controls.push(
             div()
@@ -276,7 +279,11 @@ impl Explorer {
                     None => Self::title_drag("search-lead", cx).flex_1(),
                 })
                 .child(self.render_search(state, width, window, cx))
-                .child(Self::title_drag("search-trail", cx).flex_1())
+                .child(if search_right {
+                    Self::title_drag("search-trail", cx).w(theme::s_2())
+                } else {
+                    Self::title_drag("search-trail", cx).flex_1()
+                })
                 .into_any_element(),
         );
         controls.extend(

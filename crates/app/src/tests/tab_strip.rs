@@ -190,7 +190,9 @@ fn edges(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> (bool, bool) {
 /// dimmed at the ends, and step the strip about a tab at a time.
 #[gpui::test]
 fn scroll_buttons_show_when_the_tabs_overflow(cx: &mut TestAppContext) {
-    let (ws, cx) = strip_with_tabs(cx, 14, 3, 1200.);
+    // Wide enough for the tabs and the title row they share (tabs on top): three tabs fit,
+    // six don't.
+    let (ws, cx) = strip_with_tabs(cx, 14, 3, 1900.);
     assert!(
         cx.debug_bounds("strip-scroll-left").is_none()
             && cx.debug_bounds("strip-scroll-right").is_none(),

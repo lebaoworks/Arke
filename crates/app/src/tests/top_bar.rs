@@ -1265,10 +1265,10 @@ fn the_sort_button_sits_before_the_view_switcher(cx: &mut TestAppContext) {
     );
 }
 
-/// Tabs on top, as in VS Code: the title row (search, window buttons) stays on top, as with tabs
-/// in the sidebar; the tab strip goes under it, over the panes.
+/// Tabs on top, as in a browser: the tab strip shares the title row, tabs at the left and the
+/// search at its right end, the window buttons at the far right.
 #[gpui::test]
-fn horizontal_tabs_go_under_the_title_row(cx: &mut TestAppContext) {
+fn horizontal_tabs_share_the_title_row(cx: &mut TestAppContext) {
     let (ws, _view, cx) = open_deep(cx, 1000.);
     cx.update(|_, cx| {
         crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
@@ -1282,11 +1282,20 @@ fn horizontal_tabs_go_under_the_title_row(cx: &mut TestAppContext) {
     let title = bounds(cx, "title-row");
     let strip = bounds(cx, "tab-strip");
     let search = bounds(cx, "filter-box");
+    let sidebar = bounds(cx, "sidebar-column");
     assert_eq!(title.top(), px(0.), "the title row is on top");
-    assert!(strip.top() >= title.bottom() - px(0.5), "the tabs under it");
+    assert_eq!(strip.top(), title.top(), "the tabs share the row");
     assert!(
-        strip.left() >= title.left() - px(0.5),
+        strip.left() >= sidebar.right() - px(0.5),
         "over the panes, not the sidebar"
+    );
+    assert!(
+        title.left() >= strip.right() - px(0.5),
+        "the title row right of the tabs"
+    );
+    assert!(
+        strip.right() <= search.left() + px(0.5),
+        "the search at the right end, right of the tabs"
     );
     assert!(search.right() <= title.right());
     assert!(
@@ -1294,7 +1303,10 @@ fn horizontal_tabs_go_under_the_title_row(cx: &mut TestAppContext) {
         "the title row has the window buttons"
     );
 
-    // More tabs than fit: the strip scrolls, and the active tab is scrolled into view.
+    // More tabs than fit: the strip scrolls, and the active tab is scrolled into view. The
+    // window widens first: beside the title row the strip gets what's left, and at 1000 the
+    // tabs would scroll a tab at a time under the search.
+    cx.simulate_resize(gpui::size(px(1900.), px(700.)));
     let paths: Vec<String> = (0..14).map(|i| format!(r"C:\tabs\tab{i}")).collect();
     for path in &paths {
         ws.update_in(cx, |ws, window, cx| {
