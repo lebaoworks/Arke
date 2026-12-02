@@ -15,8 +15,8 @@ use std::sync::Arc;
 use arke_core::NavKind;
 use arke_core::path::{PathMove, apply_move, path_move};
 use gpui::{
-    AnimationExt, App, ClickEvent, Context, Entity, EventEmitter, Focusable, SharedString,
-    Subscription, Task, Window, div, prelude::*, svg,
+    App, ClickEvent, Context, Entity, EventEmitter, Focusable, SharedString, Subscription, Task,
+    Window, div, prelude::*, svg,
 };
 use rust_i18n::t;
 
@@ -27,7 +27,7 @@ use crate::explorer::Explorer;
 use crate::saved_workspaces::{SavedWorkspace, WorkspaceStore, clean_name};
 use crate::settings::SessionTab;
 use crate::text_input::{InputEvent, TextInput};
-use crate::theme::{self, UiFont as _};
+use crate::theme;
 use crate::workspace::TooltipBelowExt as _;
 
 /// This window's saved workspaces: the Workspaces panel while it is open, and the saved workspace
@@ -36,20 +36,20 @@ use crate::workspace::TooltipBelowExt as _;
 pub(super) struct Saved {
     /// The Workspaces panel, while it is open.
     panel: Option<(Entity<WorkspacesPanel>, Subscription)>,
+    /// The panel closed without a choice, fading out (it draws itself leaving).
+    closing: Option<crate::motion::Leaving<Entity<WorkspacesPanel>>>,
     /// The saved workspace this window was opened from or saved as last (#269).
     shown: Option<ShownWorkspace>,
-    /// Repaints the window when the saved workspaces change (`store`).
-    _store: Subscription,
 }
 
 impl Saved {
-    /// No panel open and no saved workspace shown; `store` repaints the window when the saved
-    /// workspaces change.
-    pub(super) const fn new(store: Subscription) -> Self {
+    /// No panel open and no saved workspace shown. The window follows the saved workspaces itself
+    /// (`redraw::Stores::WORKSPACES`).
+    pub(super) const fn new() -> Self {
         Self {
             panel: None,
+            closing: None,
             shown: None,
-            _store: store,
         }
     }
 
@@ -63,9 +63,12 @@ impl Saved {
         self.shown = Some(shown);
     }
 
-    /// The Workspaces panel, while it is open.
+    /// The Workspaces panel to draw: the open one, or one closed without a choice fading out.
     pub(super) fn panel(&self) -> Option<Entity<WorkspacesPanel>> {
-        self.panel.as_ref().map(|(panel, _)| panel.clone())
+        self.panel.as_ref().map_or_else(
+            || self.closing.as_ref().map(|ghost| ghost.value.clone()),
+            |(panel, _)| Some(panel.clone()),
+        )
     }
 }
 
@@ -259,7 +262,7 @@ impl Workspace {
         }
         let snapshot = self.session_snapshot(cx);
         let panel = cx.new(|cx| WorkspacesPanel::new(snapshot.tabs, snapshot.active, window, cx));
-        let events = cx.subscribe_in(&panel, window, |this, _, event, window, cx| {
+        let events = cx.subscribe_in(&panel, window, |this, panel, event, window, cx| {
             if let PanelEvent::Renamed { from, to } = event {
                 // The panel stays open; the name shown beside the tabs follows.
                 if let Some(shown) = this.saved.shown.as_mut()
@@ -279,13 +282,44 @@ impl Workspace {
                         tabs: this.tabs.iter().map(|t| t.id).collect(),
                     });
                 }
-                PanelEvent::Closed | PanelEvent::Renamed { .. } => {}
+                PanelEvent::Deleted { ix, saved } => {
+                    this.offer_workspace_undo(*ix, saved.clone(), cx);
+                }
+                PanelEvent::Closed => {
+                    crate::motion::Leaving::start(
+                        this,
+                        panel.clone(),
+                        |this| &mut this.saved.closing,
+                        cx,
+                    );
+                }
+                PanelEvent::Renamed { .. } => {}
             }
             this.focus_active(window, cx);
             cx.notify();
         });
         self.saved.panel = Some((panel, events));
         cx.notify();
+    }
+
+    /// A saved workspace was deleted in the panel, which closed so the toast is in reach: the
+    /// toast says so and offers Undo for a while, as for a favorite taken off the sidebar. Undo
+    /// puts it back in its place.
+    fn offer_workspace_undo(&self, ix: usize, saved: SavedWorkspace, cx: &mut Context<Self>) {
+        let text = t!("workspaces.deleted", name = saved.name.as_str()).into_owned();
+        self.active_view().update(cx, |view, cx| {
+            view.notice.text = Some(text.clone());
+            view.notice.action = Some(crate::explorer::NoticeAction {
+                text,
+                label: t!("toast.undo").into_owned().into(),
+                run: std::rc::Rc::new(move |cx: &mut App| {
+                    WorkspaceStore::global(cx).update(cx, |store, cx| {
+                        store.update(|w| w.restore(ix, saved.clone()), cx);
+                    });
+                }),
+            });
+            cx.notify();
+        });
     }
 
     /// Opens the saved workspace `name`: its tabs replace the open ones, except pinned tabs,
@@ -447,7 +481,7 @@ impl ShownWorkspace {
 impl Workspace {
     /// The name of the saved workspace this window shows, while one of its tabs is open and it
     /// is still saved.
-    fn shown_workspace_name(&self, cx: &mut App) -> Option<String> {
+    pub(super) fn shown_workspace_name(&self, cx: &mut App) -> Option<String> {
         let shown = self.saved.shown.as_ref()?;
         if !self.tabs.iter().any(|t| shown.tabs.contains(&t.id)) {
             return None;
@@ -463,60 +497,57 @@ impl Workspace {
     /// The workspace's name, small and muted, after the Tabs heading or before the Workspaces
     /// button of the tab strip.
     pub(super) fn workspace_label(&self, cx: &mut App) -> Option<gpui::Div> {
-        let name = self.shown_workspace_name(cx)?;
-        Some(
-            div()
-                .debug_selector(|| "tabs-workspace".to_owned())
-                .min_w_0()
-                .truncate()
-                .text_size(theme::fs_12())
-                .text_color(theme::text_subtle())
-                .child(name),
-        )
+        workspace_label_of(self.shown_workspace_name(cx))
     }
 
     /// The tab list's name for screen readers: "Tabs", then the workspace's name.
     pub(super) fn tabs_label(&self, cx: &mut App) -> String {
-        let tabs = t!("sidebar.tabs");
-        match self.shown_workspace_name(cx) {
-            Some(name) => crate::a11y::item_label(&tabs, &[name]),
-            None => tabs.into_owned(),
-        }
+        tabs_label_of(self.shown_workspace_name(cx))
     }
 
-    /// Tabs header and tab strip button that opens the Workspaces panel.
-    pub(super) fn workspaces_button(cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// Tabs header and tab strip button that opens the Workspaces panel of window `ws`.
+    pub(super) fn workspaces_button(ws: gpui::WeakEntity<Self>) -> gpui::Stateful<gpui::Div> {
+        crate::components::IconButton::new(
+            "open-workspaces",
+            Icon::Workspaces,
+            t!("workspaces.title").into_owned(),
+        )
+        .size(crate::components::IconButtonSize::Compact)
+        .icon_color(theme::text_subtle())
+        .into_div()
+        .on_click(move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+            let _ = ws.update(cx, |this, cx| this.open_workspaces(window, cx));
+        })
+        .tooltip_below(t!("workspaces.title").into_owned())
+    }
+}
+
+/// The name of the saved workspace a window shows (`name`), small and muted, after the Tabs
+/// heading or before the Workspaces button of the tab strip.
+pub(super) fn workspace_label_of(name: Option<String>) -> Option<gpui::Div> {
+    let name = name?;
+    Some(
         div()
-            .id("open-workspaces")
-            .a11y_button(t!("workspaces.title"))
-            .size(theme::s_24())
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .rounded(theme::r_4())
-            .cursor_pointer()
-            .hover(|s| s.bg(theme::wash_strong()))
-            .child(
-                svg()
-                    .path(Icon::Workspaces.path())
-                    .size(theme::icon())
-                    .text_color(theme::text_subtle()),
-            )
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                this.open_workspaces(window, cx);
-            }))
-            .tooltip_below(t!("workspaces.title").into_owned())
-    }
+            .debug_selector(|| "tabs-workspace".to_owned())
+            .min_w_0()
+            .truncate()
+            .text_size(theme::fs_12())
+            .text_color(theme::text_subtle())
+            .child(name),
+    )
+}
 
-    #[cfg(test)]
-    pub(crate) fn workspaces_panel_for_test(&self) -> Option<Entity<WorkspacesPanel>> {
-        self.saved.panel()
+/// The tab list's name for screen readers: "Tabs", then the name of the saved workspace shown.
+pub(super) fn tabs_label_of(name: Option<String>) -> String {
+    let tabs = t!("sidebar.tabs");
+    match name {
+        Some(name) => crate::a11y::item_label(&tabs, &[name]),
+        None => tabs.into_owned(),
     }
 }
 
 /// What the panel asks the window to do.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum PanelEvent {
     Open(String),
     /// The open tabs were saved under this name (the panel closes).
@@ -526,12 +557,18 @@ pub(crate) enum PanelEvent {
         from: String,
         to: String,
     },
+    /// The workspace that was at `ix` in the list was deleted (the panel closes): the window
+    /// offers to undo it.
+    Deleted {
+        ix: usize,
+        saved: SavedWorkspace,
+    },
     Closed,
 }
 
 /// The Workspaces panel: a name field to save the open tabs, then the saved workspaces, each
 /// opened with a click and renamed or deleted from its row. It saves and edits the list itself;
-/// only opening one goes back to the window.
+/// only opening one, and Undo after deleting one, go back to the window.
 pub(crate) struct WorkspacesPanel {
     /// The open tabs when the panel opened (it is modal, so they can't change meanwhile).
     tabs: Vec<SessionTab>,
@@ -541,6 +578,8 @@ pub(crate) struct WorkspacesPanel {
     /// Row being renamed: its current name and the input.
     renaming: Option<(String, Entity<TextInput>, Subscription)>,
     rename_error: Option<SharedString>,
+    /// Closed without a choice, and fading out until the window drops it.
+    leaving: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -567,14 +606,14 @@ impl WorkspacesPanel {
         window.focus(&focus, cx);
         let events = cx.subscribe_in(&name, window, |this, _, event, _, cx| match event {
             InputEvent::Confirm => this.save(cx),
-            InputEvent::Cancel => cx.emit(PanelEvent::Closed),
+            InputEvent::Cancel => this.close(cx),
             InputEvent::Changed => {
                 this.error = None;
                 cx.notify();
             }
         });
-        let store = WorkspaceStore::global(cx);
-        let store = cx.observe(&store, |_, _, cx| cx.notify());
+        let mut subscriptions = crate::redraw::follow(crate::redraw::Stores::WORKSPACES, cx);
+        subscriptions.push(events);
         Self {
             tabs,
             active,
@@ -582,11 +621,19 @@ impl WorkspacesPanel {
             error: None,
             renaming: None,
             rename_error: None,
-            _subscriptions: vec![events, store],
+            leaving: false,
+            _subscriptions: subscriptions,
         }
     }
 
     /// Saves the open tabs under the typed name (replacing a workspace of that name).
+    /// Closes the panel without a choice (Esc, a press outside): it fades out.
+    fn close(&mut self, cx: &mut Context<Self>) {
+        if !std::mem::replace(&mut self.leaving, true) {
+            cx.emit(PanelEvent::Closed);
+        }
+    }
+
     fn save(&mut self, cx: &mut Context<Self>) {
         let name = self.name.read(cx).committed_text();
         let (tabs, active) = (self.tabs.clone(), self.active);
@@ -650,35 +697,14 @@ impl WorkspacesPanel {
         cx.notify();
     }
 
+    /// Deletes the workspace `name`. Undo is offered on the toast, not asked first: it can be
+    /// put back as it was.
     fn delete(name: &str, cx: &mut Context<Self>) {
-        WorkspaceStore::global(cx).update(cx, |store, cx| store.update(|w| w.remove(name), cx));
-    }
-
-    #[cfg(test)]
-    pub(crate) fn type_name_for_test(&mut self, name: &str, cx: &mut Context<Self>) {
-        self.name
-            .update(cx, |input, cx| input.set_text(name.to_owned(), cx));
-        self.save(cx);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn rename_for_test(
-        &mut self,
-        from: &str,
-        to: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.start_rename(from.to_owned(), window, cx);
-        if let Some((_, input, _)) = &self.renaming {
-            input.update(cx, |input, cx| input.set_text(to.to_owned(), cx));
+        let taken =
+            WorkspaceStore::global(cx).update(cx, |store, cx| store.update(|w| w.take(name), cx));
+        if let Some((ix, saved)) = taken {
+            cx.emit(PanelEvent::Deleted { ix, saved });
         }
-        self.finish_rename(window, cx);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn error_for_test(&self) -> Option<String> {
-        self.error.as_ref().map(ToString::to_string)
     }
 
     fn render_row(
@@ -699,7 +725,7 @@ impl WorkspacesPanel {
                 .flex_col()
                 .gap(theme::s_4())
                 .child(field(&input, window, cx))
-                .children(self.rename_error.clone().map(error_text))
+                .children(self.rename_error.clone().map(crate::components::error_line))
                 .into_any_element();
         }
         let group = SharedString::from(format!("ws-row-{ix}"));
@@ -715,6 +741,7 @@ impl WorkspacesPanel {
         let spoken = (saved.name.clone(), detail.clone());
         div()
             .id(("ws-row", ix))
+            .debug_selector(move || format!("ws-row-{ix}"))
             .a11y_lazy(gpui::Role::ListItem, move || {
                 crate::a11y::item_label(&spoken.0, &[&spoken.1])
             })
@@ -779,46 +806,27 @@ impl WorkspacesPanel {
 
 /// A text field in the panel, growing with its row.
 fn field(input: &Entity<TextInput>, window: &Window, cx: &App) -> impl IntoElement {
-    crate::controls::field(input, window, cx).flex_1().min_w_0()
+    crate::components::field(input, window, cx)
+        .flex_1()
+        .min_w_0()
 }
 
-fn error_text(error: SharedString) -> impl IntoElement {
-    div()
-        .text_size(theme::fs_12())
-        .text_color(theme::danger())
-        .child(error)
-}
-
+/// A saved workspace's rename and delete buttons: 24 px icon buttons with their tooltip.
 fn row_button(
     id: impl Into<gpui::ElementId>,
     icon: Icon,
     tip: impl std::fmt::Display,
-) -> gpui::Stateful<gpui::Div> {
+) -> crate::components::IconButton {
     let tip = tip.to_string();
-    div()
-        .id(id)
-        .a11y_button(tip.clone())
-        .size(theme::s_24())
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(theme::r_4())
-        .hover(|s| s.bg(theme::wash_strong()))
-        .child(
-            svg()
-                .path(icon.path())
-                .size(theme::icon())
-                .text_color(theme::text_subtle()),
-        )
+    crate::components::IconButton::new(id, icon, tip.clone())
+        .size(crate::components::IconButtonSize::Compact)
+        .icon_color(theme::text_subtle())
         .tooltip(crate::workspace::tooltip(tip))
 }
 
 impl Render for WorkspacesPanel {
-    #[expect(
-        clippy::too_many_lines,
-        reason = "the panel's element tree reads top to bottom"
-    )]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::redraw::drawing(cx.entity_id());
         let list: Vec<SavedWorkspace> = WorkspaceStore::global(cx)
             .read(cx)
             .workspaces()
@@ -834,32 +842,11 @@ impl Render for WorkspacesPanel {
             .map(|(ix, saved)| self.render_row(ix, saved, window, cx))
             .collect();
         let empty = rows.is_empty();
-        let panel = div()
-            .id("workspaces-panel")
-            .a11y(gpui::Role::Dialog, t!("workspaces.title"))
-            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .w(crate::theme::scaled_px(440.))
-            .p(theme::s_20())
-            .flex()
-            .flex_col()
-            .gap(theme::s_12())
-            .rounded(theme::r_12())
-            .bg(theme::overlay())
-            .shadow(theme::elev_3())
-            .ui_font()
-            .text_size(theme::fs_14())
-            .text_color(theme::text())
-            .child(
-                div()
-                    .text_size(theme::fs_15())
-                    .font_weight(theme::FW_STRONG)
-                    .child(t!("workspaces.title").into_owned()),
-            )
-            .child(
-                div()
-                    .text_color(theme::text_muted())
-                    .child(t!("workspaces.intro").into_owned()),
-            )
+        crate::components::Dialog::new("workspaces-panel", t!("workspaces.title").into_owned())
+            .width(crate::components::DialogWidth::Form)
+            .message(t!("workspaces.intro").into_owned())
+            .leaving(self.leaving.then(|| "workspaces-leave".into()))
+            .on_dismiss(cx.listener(|this, _: &gpui::MouseDownEvent, _, cx| this.close(cx)))
             .child(
                 div()
                     .flex()
@@ -868,30 +855,29 @@ impl Render for WorkspacesPanel {
                     .child(field(&self.name, window, cx))
                     .child(
                         // Beside the name box, at its height.
-                        crate::controls::text_button(
+                        crate::components::Button::new(
                             "workspaces-save",
                             if replaces {
                                 t!("workspaces.replace").into_owned()
                             } else {
                                 t!("workspaces.save").into_owned()
                             },
-                            crate::controls::Button::primary().regular(),
                         )
-                        .a11y_button(if replaces {
-                            t!("workspaces.replace")
-                        } else {
-                            t!("workspaces.save")
-                        })
+                        .variant(crate::components::ButtonVariant::Primary)
+                        .size(crate::components::ButtonSize::Regular)
+                        .key_stop()
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.save(cx))),
                     ),
             )
-            .children(self.error.clone().map(error_text))
-            .child(
+            // Read out as it appears: a screen reader hears why the name was refused.
+            .children(self.error.clone().map(|error| {
                 div()
-                    .pt(theme::s_4())
-                    .text_size(theme::fs_12())
-                    .font_weight(theme::FW_STRONG)
-                    .text_color(theme::text_muted())
+                    .id("workspaces-error")
+                    .a11y_live(gpui::Role::Alert, error.clone())
+                    .child(crate::components::error_line(error))
+            }))
+            .child(
+                theme::type_panel_label(div().pt(theme::s_4()))
                     .child(t!("workspaces.saved").into_owned()),
             )
             .child(
@@ -914,25 +900,7 @@ impl Render for WorkspacesPanel {
                         )
                     })
                     .children(rows),
-            );
-        // Backdrop: clicking outside closes.
-        div()
-            .id("workspaces-veil")
-            .absolute()
-            .inset_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(theme::veil())
-            .occlude()
-            .on_mouse_down(
-                gpui::MouseButton::Left,
-                cx.listener(|_, _, _, cx| cx.emit(PanelEvent::Closed)),
             )
-            .child(panel)
-            .with_animation("workspaces-appear", crate::motion::enter(), |el, t| {
-                crate::motion::slide_in(el, t, 0., 0.)
-            })
     }
 }
 
@@ -944,27 +912,7 @@ impl Focusable for WorkspacesPanel {
 
 #[cfg(test)]
 impl Workspace {
-    /// Pinned flag of each tab, in order.
-    pub(crate) fn pinned_for_test(&self) -> Vec<bool> {
-        self.tabs.iter().map(|t| t.pinned).collect()
-    }
-
-    /// Synchronized browsing flag of each tab, in order.
-    pub(crate) fn synced_for_test(&self) -> Vec<bool> {
-        self.tabs.iter().map(|t| t.synced).collect()
-    }
-
-    /// Folders of every pane of every tab.
-    pub(crate) fn all_paths_for_test(&self, cx: &App) -> Vec<Vec<PathBuf>> {
-        self.tabs.iter().map(|t| tab_paths(t, cx)).collect()
-    }
-
     pub(crate) fn move_tab_for_test(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
         self.move_tab(from, to, cx);
-    }
-
-    /// The saved workspace's name shown beside the tabs.
-    pub(crate) fn shown_workspace_for_test(&self, cx: &mut App) -> Option<String> {
-        self.shown_workspace_name(cx)
     }
 }

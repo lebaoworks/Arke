@@ -257,7 +257,10 @@ fn grid_view_shows_video_frames(cx: &mut TestAppContext) {
         ],
         "only videos"
     );
-    // Back to details and to the grid again: nothing is asked for twice.
+    // Back to details and to the grid again: nothing is asked for twice. The folder opened as
+    // icons at the default size and was switched to this one, so its files were asked for at two
+    // sizes before now; the round trip adds no ask of any size.
+    let before = shell.video_thumbs.lock().clone();
     cx.simulate_keystrokes("ctrl-shift-6");
     cx.run_until_parked();
     cx.simulate_keystrokes("ctrl-shift-2");
@@ -267,15 +270,19 @@ fn grid_view_shows_video_frames(cx: &mut TestAppContext) {
         std::thread::sleep(Duration::from_millis(5));
     }
     let asked = shell.video_thumbs.lock().clone();
-    let times = |name: &str| asked.iter().filter(|p| p.ends_with(name)).count();
+    let times = |list: &[PathBuf], name: &str| list.iter().filter(|p| p.ends_with(name)).count();
     assert_eq!(
-        times("broken.mp4"),
-        1,
-        "a video without a thumbnail isn't asked twice"
+        times(&asked, "broken.mp4"),
+        times(&before, "broken.mp4"),
+        "a video without a thumbnail isn't asked twice: {asked:?}"
     );
-    assert_eq!(times("trip.mp4"), 1, "a loaded one comes from the cache");
+    assert_eq!(
+        times(&asked, "trip.mp4"),
+        times(&before, "trip.mp4"),
+        "a loaded one comes from the cache"
+    );
     assert!(
-        times("unavailable.mp4") >= 2,
+        times(&asked, "unavailable.mp4") > times(&before, "unavailable.mp4"),
         "asked again when the host couldn't be reached: {asked:?}"
     );
 }

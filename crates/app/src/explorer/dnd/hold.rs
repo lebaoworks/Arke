@@ -19,7 +19,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use arke_core::path::is_same_or_inside;
+use arke_core::path::is_within;
 
 /// Numbers the held-drop folders within this process.
 static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -30,6 +30,13 @@ static NEXT: AtomicU64 = AtomicU64::new(1);
 pub(crate) fn hold_temp_drop(paths: Vec<PathBuf>) -> (Vec<PathBuf>, bool) {
     let temp = std::env::temp_dir();
     hold_in(paths, &temp, &drops_root(&temp))
+}
+
+/// Whether any of `paths` is in the temp folder, where such a program puts what it lets be
+/// dragged out, to delete it once the drop returns (see the module docs).
+pub(crate) fn in_temp_folder<'a>(paths: impl IntoIterator<Item = &'a PathBuf>) -> bool {
+    let temp = std::env::temp_dir();
+    paths.into_iter().any(|p| is_within(p, &temp))
 }
 
 /// `%TEMP%\Arke drops`.
@@ -56,7 +63,7 @@ fn next_folder(root: &Path) -> PathBuf {
 }
 
 fn hold_in(paths: Vec<PathBuf>, temp: &Path, root: &Path) -> (Vec<PathBuf>, bool) {
-    let volatile = |p: &Path| is_same_or_inside(p, temp) && !is_same_or_inside(p, root);
+    let volatile = |p: &Path| is_within(p, temp) && !is_within(p, root);
     if !paths.iter().any(|p| volatile(p)) {
         return (paths, false);
     }

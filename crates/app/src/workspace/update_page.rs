@@ -10,7 +10,7 @@ use gpui::{
 use rust_i18n::t;
 
 use super::Workspace;
-use super::settings_panel::{Ui, choice_with, expander, set, switch};
+use super::settings_panel::{SettingsEvent, SettingsPanel, Ui, choice_with, expander, set, switch};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::build_info::{self, Channel};
@@ -39,7 +39,7 @@ pub(super) fn update_card(
     open: bool,
     route: (&gpui::Entity<crate::text_input::TextInput>, bool),
     ui: &Ui,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SettingsPanel>,
 ) -> AnyElement {
     let state = UpdateState::get(cx);
     let summary = div()
@@ -72,7 +72,7 @@ fn body(
     state: &UpdateState,
     route: (&gpui::Entity<crate::text_input::TextInput>, bool),
     ui: &Ui,
-    workspace: gpui::WeakEntity<Workspace>,
+    panel: gpui::WeakEntity<SettingsPanel>,
 ) -> AnyElement {
     // Scoop or winget owns the exe: channels and checks don't apply, point at its command instead.
     if let Some(manager) = update::package_manager() {
@@ -182,14 +182,12 @@ fn body(
                     "update-notes",
                     t!("update.notes"),
                     false,
-                    move |_, window, cx| {
+                    move |_, _, cx| {
                         let notes = notes.clone();
-                        let _ = workspace.update(cx, |ws, cx| {
-                            ws.open_whats_new(
+                        let _ = panel.update(cx, |_, cx| {
+                            cx.emit(SettingsEvent::WhatsNew(
                                 super::whats_new_page::Mode::Available(notes),
-                                window,
-                                cx,
-                            );
+                            ));
                         });
                     },
                 ))
@@ -252,7 +250,7 @@ fn route_row(
     (input, focused): (&gpui::Entity<crate::text_input::TextInput>, bool),
 ) -> AnyElement {
     // Grows with the row, so the placeholder shows whole; never narrower than an address.
-    let field = crate::controls::field_frame(focused)
+    let field = crate::components::field_frame(focused)
         .w_full()
         .child(input.clone());
     let (desc, color) = match crate::update_route::Route::parse(text) {
@@ -278,7 +276,7 @@ fn route_row(
                 .flex()
                 .flex_col()
                 .gap(theme::s_2())
-                .child(div().text_size(theme::fs_13()).child(t!("update.route")))
+                .child(div().text_size(theme::fs_14()).child(t!("update.route")))
                 .child(
                     div()
                         .text_size(theme::fs_12())
@@ -402,7 +400,7 @@ fn row(
                 .flex()
                 .flex_col()
                 .gap(theme::s_2())
-                .child(div().text_size(theme::fs_13()).child(title.into_owned()))
+                .child(div().text_size(theme::fs_14()).child(title.into_owned()))
                 .children(desc.map(|d| {
                     div()
                         .text_size(theme::fs_12())
@@ -454,14 +452,15 @@ pub(super) fn button(
     primary: bool,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    use crate::controls::Button;
+    use crate::components::{Button, ButtonVariant};
     let label = SharedString::from(label.into_owned());
-    let look = if primary {
-        Button::primary()
-    } else {
-        Button::standard()
-    };
-    crate::controls::text_button(id, label.clone(), look)
+    Button::new(id, label.clone())
+        .variant(if primary {
+            ButtonVariant::Primary
+        } else {
+            ButtonVariant::Standard
+        })
+        .into_div()
         .debug_selector(move || id.to_owned())
         .a11y_lazy(gpui::Role::Button, || label.to_string())
         .key_stop()
@@ -600,14 +599,14 @@ pub(super) fn update_notice(cx: &mut Context<Workspace>) -> Option<AnyElement> {
 fn notice_card(version: &str, body: String, actions: Vec<AnyElement>) -> AnyElement {
     let title = t!("update.available", version = version).into_owned();
     let dismiss = version.to_string();
-    let close = crate::controls::button(
+    let close = crate::components::IconButton::new(
         "update-notice-close",
-        Some(Icon::Close),
-        None,
-        crate::controls::Button::quiet(),
+        Icon::Close,
+        t!("palette.hint_close"),
     )
-    .debug_selector(|| "update-notice-close".to_owned())
-    .a11y(gpui::Role::Button, t!("palette.hint_close"))
+    .size(crate::components::IconButtonSize::Medium)
+    .quiet()
+    .into_div()
     .on_click(move |_, _, cx| {
         let version = dismiss.clone();
         crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {

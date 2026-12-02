@@ -1,7 +1,8 @@
 # Architecture
 
 How the workspace is split, which way the crates depend on each other, and the rules that keep
-it that way. [CONTRIBUTING.md](../CONTRIBUTING.md) has the ground rules for the code itself.
+it that way. [CONTRIBUTING.md](../CONTRIBUTING.md) has the ground rules for the code itself, and
+[design.md](design.md) the design rules: which token, component and motion goes with which role.
 
 ## Crates
 
@@ -61,14 +62,24 @@ Use these instead of writing another copy:
 ## Components
 
 `arke_ui::components` holds the controls every page draws the same way: `Button` (outlined,
-accent, subtle, danger; row and dialog sizes), `IconButton`, `Toggle` (a toolbar button that stays
-pressed), `Switch`, `Checkbox`, `Card` (a settings or Properties card), `MenuRow` and
-`DialogButtons`. Each is a GPUI `RenderOnce` built from explicit inputs (its text, icon, state and
+accent, quiet, subtle, danger; row and dialog sizes), `IconButton` (20, 24, 26 and 32 px),
+`Toggle` (a toolbar button that stays pressed), `Switch`, `Checkbox`, `Link`, `Card` (a settings
+or Properties card), `MenuRow`, `Dropdown` with its `DropdownOption`s (the list a select opens),
+`Dialog` (the veil and the panel, with Tab kept inside and its fade in and out) and its
+`DialogButtons`, `Segmented` (a segmented control's track, with `segment` for each choice) and
+`Keycap`, plus the frames text boxes sit in (`field_frame`, `search_frame`). What each looks like
+and when to use it is in [design.md](design.md). Each is a GPUI `RenderOnce` built from explicit inputs (its text, icon, state and
 handlers): it reads no app state or settings, takes its sizes and colors from the theme, and
 reports its role, name and state to screen readers. New UI uses them instead of writing a local
 copy; when a control needs a look none of them has, add it as a variant there. `into_div()` hands
 back the drawn `div` for what only the app adds (a tooltip below a toolbar button, the toolbar's
 keys).
+
+Their states come from the theme's state tokens, never from opacity: under Mica and Acrylic a
+faded control lets the desktop show through. A filled control takes `accent_hover` and
+`accent_pressed` (or the danger color's) and turns `fill_disabled` with `text_on_disabled` when
+it can't be used; the others take `wash` under the pointer and `wash_strong` while pressed, and
+`text_disabled` when they can't be used. A control with the keyboard focus shows `focus_ring`.
 
 ## Rendering
 
@@ -87,6 +98,8 @@ keys).
 - **Source checks** (`crates/app/src/tests/source_checks.rs`): shared app code names neither the
   `windows` crate nor `platform::windows`; no `#[path]`; no other copy of `wide()`; nothing starts
   PowerShell but "Open in Terminal"; UI text comes from the locales; colors and sizes come from
-  the theme; no source names one particular third-party program.
+  the theme; controls come from the components (a function named like a control draws one, or
+  is on the list of those that stay local, with its reason); no source names one particular
+  third-party program.
 - **CI:** the portable crates (`arke-core`, `arke-formats`, `arke-notes`, `arke-remote`,
   `arke-platform`) are also checked on Linux, so Windows-only code can't slip into them unnoticed.

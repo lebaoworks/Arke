@@ -519,7 +519,11 @@ fn pictures_known_folder_opens_in_icons(cx: &mut TestAppContext) {
     assert_eq!(remembered(cx, r"C:\Users\me\Pictures"), None, "not saved");
 
     go(&view, cx, r"C:\Other\Pictures");
-    assert_eq!(view_mode(&view, cx), ViewMode::Details, "not the known folder");
+    assert_eq!(
+        view_mode(&view, cx),
+        ViewMode::Details,
+        "not the known folder"
+    );
 
     go(&view, cx, r"C:\Users\me\Pictures");
     cx.simulate_keystrokes("ctrl-shift-6");
@@ -532,12 +536,7 @@ fn pictures_known_folder_opens_in_icons(cx: &mut TestAppContext) {
 /// Starting in Pictures, before the places have arrived: Icons is applied when they do.
 #[gpui::test]
 fn pictures_default_applies_when_the_places_arrive(cx: &mut TestAppContext) {
-    let (view, cx) = setup(
-        cx,
-        pictures_fs(),
-        pictures_shell(),
-        r"C:\Users\me\Pictures",
-    );
+    let (view, cx) = setup(cx, pictures_fs(), pictures_shell(), r"C:\Users\me\Pictures");
     wait_until(cx, &view, "load", loaded(r"C:\Users\me\Pictures"));
     wait_until(cx, &view, "places", pictures_loaded);
     wait_until(cx, &view, "icons", |v| v.view_mode == ViewMode::Icons);
@@ -616,7 +615,11 @@ fn a_folder_mostly_of_pictures_switches_to_icons(cx: &mut TestAppContext) {
     go(&view, cx, r"C:\mixed");
     assert_eq!(view_mode(&view, cx), ViewMode::Details, "not mostly media");
     go(&view, cx, r"C:\albums");
-    assert_eq!(view_mode(&view, cx), ViewMode::Details, "albums are folders");
+    assert_eq!(
+        view_mode(&view, cx),
+        ViewMode::Details,
+        "albums are folders"
+    );
     assert_eq!(remembered_count(cx), 0);
 }
 

@@ -820,7 +820,8 @@ impl MediaStore {
         self.decoded.image_count()
     }
 
-    /// Loaded entries (tests).
+    /// Loaded entries (tests), one per file: a folder may decode at two sizes (it switched to
+    /// icons by its content, then a size was picked) and both sit in the cache.
     #[cfg(test)]
     pub(crate) fn loaded(&self) -> Vec<(PathBuf, MediaKind)> {
         let mut v: Vec<_> = self
@@ -830,6 +831,7 @@ impl MediaStore {
             .map(|(k, _)| (k.path.clone(), k.kind))
             .collect();
         v.sort_by(|a, b| a.0.cmp(&b.0));
+        v.dedup();
         v
     }
 

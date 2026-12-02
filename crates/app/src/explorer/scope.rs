@@ -780,7 +780,7 @@ impl Explorer {
             return Some(Self::empty_state(
                 svg()
                     .path(Icon::Drive.path())
-                    .size(theme::s_32())
+                    .size(theme::icon_empty())
                     .text_color(theme::text_subtle())
                     .into_any_element(),
                 t!("scope.computer_prompt").into_owned(),
@@ -791,7 +791,7 @@ impl Explorer {
             return Some(Self::empty_state(
                 svg()
                     .path(Icon::Drive.path())
-                    .size(theme::s_32())
+                    .size(theme::icon_empty())
                     .text_color(theme::text_subtle())
                     .into_any_element(),
                 index_status_text(cx).unwrap_or_default(),
@@ -812,9 +812,8 @@ impl Explorer {
             .child(
                 svg()
                     .path(Icon::Drive.path())
-                    .size(theme::s_32())
-                    .text_color(theme::text_subtle())
-                    .opacity(0.7),
+                    .size(theme::icon_empty())
+                    .text_color(theme::text_subtle()),
             )
             .child(
                 div()
@@ -831,12 +830,13 @@ impl Explorer {
                     .child(t!("search.index_enable_tip").to_string()),
             )
             .child(
-                crate::controls::text_button(
+                crate::components::Button::new(
                     "scope-enable-index",
                     t!("scope.enable").into_owned(),
-                    crate::controls::Button::primary().regular(),
                 )
-                .a11y_button(t!("scope.enable"))
+                .variant(crate::components::ButtonVariant::Primary)
+                .size(crate::components::ButtonSize::Regular)
+                .into_div()
                 .mt(theme::s_8())
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     GlobalSearch::enable(cx);
@@ -881,17 +881,14 @@ impl Explorer {
         for (target, id, label) in targets {
             let target = *target;
             row = row.child(
-                crate::controls::button(
-                    *id,
-                    Some(target.icon()),
-                    Some(label.to_string().into()),
-                    crate::controls::Button::standard().regular(),
-                )
-                .a11y_lazy(gpui::Role::Button, || label.to_string())
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    this.set_scope(target, cx);
-                    this.keep_filter_focus(window, cx);
-                })),
+                crate::components::Button::new(*id, label.to_string())
+                    .icon(target.icon())
+                    .size(crate::components::ButtonSize::Regular)
+                    .into_div()
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.set_scope(target, cx);
+                        this.keep_filter_focus(window, cx);
+                    })),
             );
         }
         Some(row.into_any_element())
@@ -1054,18 +1051,21 @@ impl Explorer {
             .items_center()
             .justify_center()
             .gap(theme::s_6())
-            .border_1()
-            .border_color(if at {
-                theme::signal_line()
-            } else {
-                theme::clear()
-            })
             .cursor_pointer()
             .text_size(theme::fs_12())
             .whitespace_nowrap()
-            // The shared segmented control: a rounded raised segment inset in the track.
-            .map(|d| crate::controls::segment(d, on, theme::text_muted()))
-            .when(on, |d| d.font_weight(theme::FW_STRONG))
+            // The shared segmented control: a rounded raised segment inset in the track, in the
+            // regular weight as every segmented control's chosen segment.
+            .map(|d| crate::components::segment(d, on, theme::text_muted()))
+            // The panel's keyboard cursor: the ring of a focused control, over the lift of the
+            // chosen segment.
+            .when(at, |d| {
+                d.shadow(if on {
+                    [theme::elev_thumb(), theme::focus_ring()].concat()
+                } else {
+                    theme::focus_ring()
+                })
+            })
             .child(
                 svg()
                     .path(scope.icon().path())
@@ -1153,7 +1153,7 @@ impl Explorer {
             // Sections apart, their parts close: everything on one left edge.
             .gap(theme::s_16())
             // No border: GPUI draws it over the children, through an open filter menu.
-            .rounded(theme::r_8())
+            .rounded(theme::r_12())
             .bg(theme::overlay())
             .shadow(theme::elev_3())
             .ui_font()
@@ -1170,7 +1170,8 @@ impl Explorer {
                     .gap(theme::s_8())
                     .child(panel_heading(t!("scope.section"), None))
                     .child(
-                        crate::controls::segmented_track()
+                        crate::components::Segmented::new()
+                            .into_div()
                             .id("scope-group")
                             .a11y(gpui::Role::RadioGroup, t!("scope.section"))
                             .children(segments),
@@ -1367,7 +1368,7 @@ fn index_controls(cursor: Option<PanelItem>, cx: &mut Context<Explorer>) -> Vec<
         };
         let global = global.clone();
         out.push(
-            icon_button(
+            panel_icon_button(
                 "scope-index-service",
                 Icon::Bolt,
                 color,
@@ -1390,7 +1391,7 @@ fn index_controls(cursor: Option<PanelItem>, cx: &mut Context<Explorer>) -> Vec<
             t!("search.index_rebuild")
         };
         out.push(
-            icon_button(
+            panel_icon_button(
                 "scope-index-rebuild",
                 Icon::Refresh,
                 theme::text_muted(),
@@ -1405,7 +1406,9 @@ fn index_controls(cursor: Option<PanelItem>, cx: &mut Context<Explorer>) -> Vec<
     out
 }
 
-fn icon_button(
+/// An icon button of the search panel's index row; `at`: the panel's keyboard cursor is on it
+/// (the ring, as on a focused control: the panel keeps the real focus in its search box).
+fn panel_icon_button(
     id: &'static str,
     icon: Icon,
     color: gpui::Rgba,
@@ -1413,33 +1416,16 @@ fn icon_button(
     busy: bool,
     at: bool,
 ) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
-        .a11y_button(tip.clone())
-        .a11y_disabled(busy)
-        .when(at, gpui::StatefulInteractiveElement::aria_active_descendant)
-        .flex_none()
-        .size(theme::s_24())
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(theme::r_4())
-        .border_1()
-        .border_color(if at {
-            theme::signal_line()
-        } else {
-            theme::clear()
+    crate::components::IconButton::new(id, icon, tip.clone())
+        .size(crate::components::IconButtonSize::Compact)
+        .icon_color(color)
+        .disabled(busy)
+        .into_div()
+        .when(at, |d| {
+            d.aria_active_descendant().shadow(theme::focus_ring())
         })
-        .when(!busy, |d| {
-            d.cursor_pointer().hover(|s| s.bg(theme::wash_strong()))
-        })
-        .child(
-            svg()
-                .path(icon.path())
-                .size(theme::icon_sm())
-                .text_color(color),
-        )
-        .tooltip(crate::workspace::tooltip(tip))
+        // A button in a row: its tooltip below it.
+        .tooltip_below(tip)
 }
 
 #[cfg(test)]

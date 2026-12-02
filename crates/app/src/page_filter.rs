@@ -21,7 +21,6 @@ use gpui::{
 };
 use rust_i18n::t;
 
-use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::explorer::scope::Scope;
 use crate::text_input::{InputEvent, TextInput};
@@ -102,6 +101,9 @@ pub(crate) struct SearchBox {
     /// (another language).
     placeholder: SharedString,
     _input: Subscription,
+    /// The box draws what its page says (the scope, the placeholder), so it redraws when the
+    /// page does. Set once the page exists: the page makes its box while it is being made.
+    _page: Option<Subscription>,
 }
 
 impl EventEmitter<SearchBoxEvent> for SearchBox {}
@@ -115,6 +117,16 @@ impl SearchBox {
     ) -> Self {
         let input = cx.new(|cx| TextInput::new(SharedString::default(), cx));
         let events = cx.subscribe_in(&input, window, Self::on_input);
+        let watched = page.clone();
+        #[expect(
+            clippy::used_underscore_binding,
+            reason = "the subscription is only kept so it lives as long as the box"
+        )]
+        cx.defer_in(window, move |this: &mut Self, _, cx| {
+            if let Some(page) = watched.upgrade() {
+                this._page = Some(cx.observe(&page, |_, _, cx| cx.notify()));
+            }
+        });
         let labels = Box::new(move |cx: &App| {
             let entity = page.upgrade()?;
             let page = entity.read(cx);
@@ -131,6 +143,7 @@ impl SearchBox {
             labels,
             placeholder: SharedString::default(),
             _input: events,
+            _page: None,
         }
     }
 
@@ -160,12 +173,6 @@ impl SearchBox {
         self.input.update(cx, |input, cx| input.set_text("", cx));
         cx.emit(SearchBoxEvent::Changed);
         cx.notify();
-    }
-
-    /// Tests: the placeholder the box shows.
-    #[cfg(test)]
-    pub(crate) fn placeholder_for_test(&self, cx: &App) -> String {
-        self.input.read(cx).placeholder_for_test()
     }
 
     fn on_input(
@@ -224,17 +231,21 @@ impl SearchBox {
 
     /// The × in the box: empties it, and the keyboard goes back to the list.
     fn clear_button(cx: &mut Context<Self>) -> AnyElement {
-        crate::controls::x_button("page-search-clear")
-            .debug_selector(|| "page-search-clear".to_owned())
-            .a11y_button(t!("a11y.clear_filter"))
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                cx.stop_propagation();
-                this.clear(cx);
-                cx.emit(SearchBoxEvent::ToList {
-                    select_first: false,
-                });
-            }))
-            .into_any_element()
+        crate::components::IconButton::new(
+            "page-search-clear",
+            Icon::Close,
+            t!("a11y.clear_filter"),
+        )
+        .size(crate::components::IconButtonSize::Small)
+        .into_div()
+        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            cx.stop_propagation();
+            this.clear(cx);
+            cx.emit(SearchBoxEvent::ToList {
+                select_first: false,
+            });
+        }))
+        .into_any_element()
     }
 }
 
@@ -265,7 +276,7 @@ impl Render for SearchBox {
             .as_ref()
             .filter(|_| elsewhere || (focused && text))
             .map(Self::scope_chip);
-        crate::controls::search_frame(focused, text)
+        crate::components::search_frame(focused, text)
             .id("page-search")
             .debug_selector(|| "page-search".to_owned())
             .key_context(CONTEXT)

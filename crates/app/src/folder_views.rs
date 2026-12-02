@@ -50,15 +50,15 @@ pub(crate) struct FolderView {
 
 /// The key a folder is remembered under. Windows paths are case-insensitive and the same folder
 /// can be typed with a trailing separator, forward slashes, `.` / `..` or the `\\?\` prefix, so all
-/// of those have to land on one entry. String work only; the file system is never asked.
+/// of those have to land on one entry: [`arke_core::path::key`] with `.` and `..` resolved. The
+/// key comes first so `normalize` sees a plain path (no `\\?\`, whose components are read
+/// differently), and again after, for the separator `normalize` leaves at the end of a root.
+/// String work only; the file system is never asked.
+///
+/// The file saves each folder's path, not this key, so a change to the key is picked up on load.
 pub(crate) fn folder_key(path: &Path) -> String {
-    let text = path.to_string_lossy().replace('/', "\\");
-    let text = arke_core::path::strip_verbatim_text(&text);
-    let normal = arke_core::path::normalize(Path::new(&*text));
-    normal
-        .to_string_lossy()
-        .trim_end_matches('\\')
-        .to_lowercase()
+    let key = arke_core::path::key(path);
+    arke_core::path::key(&arke_core::path::normalize(Path::new(&key)))
 }
 
 /// Errors reading or writing the folder views file. They are logged, never shown: losing the
@@ -104,8 +104,9 @@ struct StoredFolder {
     path: PathBuf,
     view: ViewMode,
     /// Missing in files from before icon sizes, or unknown: large icons, as it always was. Explorer's
-    /// four sizes are stored by name, sizes in between (the slider) as pixels.
-    #[serde(default, deserialize_with = "lenient_icon_size")]
+    /// four sizes are stored by name, sizes in between (the slider) as pixels. Not the runtime
+    /// default (new folders open bigger); this only keeps old files reading as they wrote.
+    #[serde(default = "large_icons", deserialize_with = "lenient_icon_size")]
     icons: IconSize,
     sort_by: SortBy,
     #[serde(default)]
@@ -156,11 +157,17 @@ fn then_keys(primary: SortColumn, stored: &[StoredKey]) -> [Option<SortKey>; MAX
     out
 }
 
-/// An unknown icon size (edited by hand, or from a newer Arke) falls back to the default rather
-/// than dropping the folder.
+/// Large icons for old files and unknown sizes, as it always was — not the runtime default, which
+/// new folders open at.
+fn large_icons() -> IconSize {
+    IconSize::LARGE
+}
+
+/// An unknown icon size (edited by hand, or from a newer Arke) falls back to large rather than
+/// dropping the folder.
 fn lenient_icon_size<'de, D: serde::Deserializer<'de>>(d: D) -> Result<IconSize, D::Error> {
     let value = serde_json::Value::deserialize(d)?;
-    Ok(serde_json::from_value(value).unwrap_or_default())
+    Ok(serde_json::from_value(value).unwrap_or_else(|_| large_icons()))
 }
 
 /// The file: most recently used folder first.
@@ -715,13 +722,20 @@ mod tests {
         );
         let mut views = FolderViews::from_folders(parse(&bytes, path).unwrap(), MAX_FOLDERS);
         assert_eq!(views.len(), 2);
+        // A file from before icon sizes reads back large icons, whatever folders open at now.
         assert_eq!(
             views.get(Path::new(r"C:\a")),
-            Some(fv(ViewMode::Icons, SortColumn::Size, false))
+            Some(FolderView {
+                icons: IconSize::LARGE,
+                ..fv(ViewMode::Icons, SortColumn::Size, false)
+            })
         );
         assert_eq!(
             views.get(Path::new(r"C:\c")),
-            Some(fv(ViewMode::Columns, SortColumn::Type, true)),
+            Some(FolderView {
+                icons: IconSize::LARGE,
+                ..fv(ViewMode::Columns, SortColumn::Type, true)
+            }),
             "descending is optional"
         );
         assert!(matches!(
