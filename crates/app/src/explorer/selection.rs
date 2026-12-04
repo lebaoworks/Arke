@@ -8,11 +8,13 @@ use std::time::Instant;
 use arke_core::{Entry, NavKind, SearchHit, Selection};
 use gpui::{App, Context, KeyDownEvent, MouseDownEvent, Pixels, ScrollStrategy, Window};
 
+use super::groups::TILE_SLOTS;
 use super::{
-    AppEvent, Escape, Explorer, ExplorerEvent, ExtendFirst, ExtendLast, ExtendNext, ExtendPageDown,
-    ExtendPageUp, ExtendPrev, GoUp, MoveLeft, MoveRight, OpenInNewTab, OpenLocation, OpenSelected,
-    SelectAll, SelectFirst, SelectLast, SelectNext, SelectPageDown, SelectPageUp, SelectPrev,
-    ShowProperties, Step, ToggleCursor, ViewColumns, ViewDetails, ViewMode, preview, spawn_thread,
+    AppEvent, Escape, Explorer, ExplorerEvent, ExtendFirst, ExtendLast, ExtendLeft, ExtendNext,
+    ExtendPageDown, ExtendPageUp, ExtendPrev, ExtendRight, GoUp, MoveLeft, MoveRight, OpenInNewTab,
+    OpenLocation, OpenSelected, SelectAll, SelectFirst, SelectLast, SelectNext, SelectPageDown,
+    SelectPageUp, SelectPrev, ShowProperties, Step, ToggleCursor, ViewColumns, ViewDetails,
+    ViewMode, preview, spawn_thread,
 };
 use crate::press_guard::is_double_click;
 use crate::settings::Density;
@@ -124,13 +126,37 @@ impl Explorer {
     pub(super) fn scroll_to_index(&self, ix: usize, strategy: ScrollStrategy) {
         let row = if self.grid_active() {
             // Grouped grid scrolls by slot.
-            self.grid_groups()
-                .map_or_else(|| ix / self.measured.grid_cols.max(1), |g| g.slot_of(ix))
+            self.grid_groups().map_or_else(
+                || ix / self.measured.grid_cols.max(1),
+                |g| {
+                    let first = g.slot_of(ix);
+                    // A tile row spans several slots: coming from above, its last one must
+                    // show, or only the top of the tile scrolls into view.
+                    if strategy == ScrollStrategy::Nearest
+                        && g.row_of(ix).is_some()
+                        && self.below_viewport(first + TILE_SLOTS)
+                    {
+                        first + TILE_SLOTS - 1
+                    } else {
+                        first
+                    }
+                },
+            )
         } else {
             // Headers take rows when grouped.
             self.display_row(ix)
         };
         self.scroll.scroll_to_item(row, strategy);
+    }
+
+    /// Whether the grouped grid's slots before `end` reach below what the list shows.
+    fn below_viewport(&self, end: usize) -> bool {
+        let state = self.scroll.0.borrow();
+        let Some(size) = state.last_item_size else {
+            return false;
+        };
+        let slot_h = self.tile().h / TILE_SLOTS as f32;
+        slot_h * end as f32 > size.item.height - state.base_handle.offset().y
     }
 
     /// The user picked a view mode: show it and remember it for this folder.
@@ -346,6 +372,17 @@ impl Explorer {
             return;
         }
         self.extend_index(self.target(Step::Next, w), cx);
+    }
+    /// Shift+Left/Right: grid view only, like the plain arrows moving between tiles.
+    pub(super) fn extend_left(&mut self, _: &ExtendLeft, w: &mut Window, cx: &mut Context<Self>) {
+        if self.grid_active() {
+            self.extend_index(self.target(Step::Left, w), cx);
+        }
+    }
+    pub(super) fn extend_right(&mut self, _: &ExtendRight, w: &mut Window, cx: &mut Context<Self>) {
+        if self.grid_active() {
+            self.extend_index(self.target(Step::Right, w), cx);
+        }
     }
     pub(super) fn extend_page_up(
         &mut self,
