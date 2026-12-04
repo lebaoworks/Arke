@@ -1324,3 +1324,64 @@ fn sections_follow_a_rename(cx: &mut TestAppContext) {
     });
     assert_eq!(headers(cx), names(&[("A", 1), ("B", 2)]));
 }
+
+/// Down arrow in the grouped icon view brings the whole tile into view, not just its first slot.
+#[gpui::test]
+fn arrow_down_in_the_grouped_grid_shows_the_whole_tile(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(
+        r"C:\g",
+        (0..200).map(|i| file(&format!("a{i:03}.txt"), 1)).collect(),
+    );
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\g");
+    wait_until(cx, &view, "load", loaded(r"C:\g"));
+    cx.update(|_, cx| {
+        SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.group_rows = true, cx));
+    });
+    cx.update(|_, cx| {
+        view.update(cx, |v, cx| {
+            v.pick_view_mode(ViewMode::Icons, cx);
+            v.select_index(0, cx);
+        });
+    });
+    cx.run_until_parked();
+    for _ in 0..12 {
+        cx.simulate_keystrokes("down");
+        cx.run_until_parked();
+        let name = view.update(cx, |v, _| selected_names(v).remove(0));
+        let list = view.update(cx, |v, _| v.list_bounds_for_test());
+        let label = cx
+            .debug_bounds(Box::leak(format!("name:{name}").into_boxed_str()))
+            .expect("the selected tile is drawn");
+        assert!(label.bottom() <= list.bottom(), "{name} is cut off");
+    }
+}
+
+/// Shift+Left/Right extend the selection tile by tile in the icon view.
+#[gpui::test]
+fn shift_left_and_right_extend_the_grid_selection(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(
+        r"C:\g",
+        vec![file("a.txt", 1), file("b.txt", 1), file("c.txt", 1)],
+    );
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\g");
+    wait_until(cx, &view, "load", loaded(r"C:\g"));
+    cx.update(|_, cx| {
+        view.update(cx, |v, cx| {
+            v.pick_view_mode(ViewMode::Icons, cx);
+            v.select_index(0, cx);
+        });
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("shift-right shift-right");
+    assert_eq!(
+        view.update(cx, |v, _| selected_names(v)),
+        ["a.txt", "b.txt", "c.txt"]
+    );
+    cx.simulate_keystrokes("shift-left");
+    assert_eq!(
+        view.update(cx, |v, _| selected_names(v)),
+        ["a.txt", "b.txt"]
+    );
+}

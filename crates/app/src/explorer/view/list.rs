@@ -1252,6 +1252,8 @@ impl Explorer {
             .on_action(cx.listener(Self::select_last))
             .on_action(cx.listener(Self::extend_prev))
             .on_action(cx.listener(Self::extend_next))
+            .on_action(cx.listener(Self::extend_left))
+            .on_action(cx.listener(Self::extend_right))
             .on_action(cx.listener(Self::extend_page_up))
             .on_action(cx.listener(Self::extend_page_down))
             .on_action(cx.listener(Self::extend_first))
